@@ -31,7 +31,10 @@ test('a real MCP client uses the CLI subprocess, strict schemas, evidence, resou
     await client.connect(transport);
     assert.match(client.getInstructions(), /ask the user to sign in instead of digging through other caches/i);
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 29);
+    assert.equal(tools.tools.length, 30);
+    const submissionCheck = tools.tools.find(tool => tool.name === 'check_gradescope_submissions');
+    assert.equal(submissionCheck.annotations.readOnlyHint, true);
+    assert.equal(submissionCheck.annotations.openWorldHint, true);
     assert.equal(tools.tools.find(tool => tool.name === 'disconnect_integration').annotations.destructiveHint, true);
     assert.equal(tools.tools.find(tool => tool.name === 'read_quiz').annotations.openWorldHint, true);
     assert.equal(tools.tools.find(tool => tool.name === 'read_document').annotations.readOnlyHint, true);

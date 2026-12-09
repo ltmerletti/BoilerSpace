@@ -5,6 +5,8 @@ import { digest } from './database.mjs';
 import { readDiscussionSite } from '../../extension/lib/discussions-api.js';
 import { createDiscussionSync } from '../../extension/lib/discussions-sync.js';
 import { createGradescopeSync, fetchGradescopePage } from '../../extension/lib/gradescope-sync.js';
+import { GRADESCOPE_ORIGIN, parseGradescopeSubmissionStatuses } from '../../extension/lib/gradescope.js';
+import { dayKey } from '../../extension/lib/dates.js';
 
 export function snapshotFromIndex(database) {
   const courses = database.courses();
@@ -64,6 +66,32 @@ export class Integrations {
     };
   }
   session(site) { return this.sessions[site] ??= new ProviderSession(this.directory, site); }
+  async checkGradescopeSubmissions({ sourceId, itemKey, dueOn, includeDetails = false, offset = 0, limit = 30 }) {
+    const course = this.database.get('gradescope')?.courses.find(source => source.id === sourceId);
+    if (!course) throw new CompanionError('course-not-found', 'Choose a Gradescope source_id from list_gradescope_assignments. Run a Gradescope sync if the course is missing.');
+
+    const route = `/courses/${course.remoteId}`;
+    const courseUrl = `${GRADESCOPE_ORIGIN}${route}`;
+    let assignments;
+    try {
+      const session = this.session('gradescope');
+      const html = await fetchGradescopePage(route, (url, options) => session.fetch(url, options));
+      assignments = parseGradescopeSubmissionStatuses(html, { ...course, url: courseUrl }, { details: includeDetails });
+    } catch (error) {
+      if (error instanceof CompanionError) throw error;
+      if (error.needsReconnect) throw new CompanionError('sign-in-required', 'Run login --site gradescope to renew the companion session.');
+      if (error.name === 'AbortError' || error.name === 'TimeoutError') throw error;
+      throw new CompanionError('gradescope-unavailable', 'The live student dashboard could not be read. Open the Gradescope course to verify its status, or retry.');
+    }
+    const checkedAt = this.now().toISOString();
+    const selected = itemKey ? assignments.filter(item => item.key === itemKey) : assignments;
+    if (itemKey && !selected.length) throw new CompanionError('assignment-not-found', 'The assignment was not on the live dashboard for this course. Check the course and refresh the Gradescope assignment list.');
+    const items = dueOn
+      ? selected.filter(item => [item.dueAt, item.lateDueAt].some(date => date && dayKey(date) === dueOn))
+      : selected;
+    return { sourceId, courseUrl, checkedAt, detailsIncluded: includeDetails, total: items.length, nextOffset: offset + limit < items.length ? offset + limit : null,
+      items: items.slice(offset, offset + limit) };
+  }
   status() {
     const discussions = this.database.get('discussions');
     const gradescope = this.database.get('gradescope');

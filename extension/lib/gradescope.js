@@ -8,9 +8,13 @@ export const GRADESCOPE_REFRESH_MS = 20 * 60_000;
 
 // Parse only course headings, assignment headings and date elements. Never use
 // a row's textContent: its submission-status cell can contain a student's score.
+function stripPrivateElements(doc) {
+  for (const node of doc.querySelectorAll('.submissionStatus, [class*="--score"], [class*="--grade"], script, style, input, textarea')) node.remove();
+}
+
 function documentFromHtml(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  for (const node of doc.querySelectorAll('.submissionStatus, [class*="--score"], [class*="--grade"], script, style, input, textarea')) node.remove();
+  stripPrivateElements(doc);
   return doc;
 }
 const text = node => node?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
@@ -52,11 +56,14 @@ export function currentGradescopeCourse(course, courses, now = new Date()) {
   return Number(term[2]) === now.getFullYear() && term[1].toLowerCase() === season;
 }
 
-export function parseGradescopeAssignments(html, course) {
-  const doc = documentFromHtml(html);
+function assignmentRows(doc) {
   const table = doc.querySelector('#assignments-student-table');
   if (!table) throw new Error('Gradescope did not return the student assignment list. Saved assignments have been kept.');
-  return [...table.querySelectorAll('tbody tr')].flatMap(row => {
+  return [...table.querySelectorAll('tbody tr')];
+}
+
+function assignmentsFromRows(rows, course, statuses) {
+  return rows.flatMap((row, index) => {
     const heading = row.querySelector('th');
     const title = text(heading);
     if (!title || row.querySelector('.dataTables_empty')) return [];
@@ -75,8 +82,49 @@ export function parseGradescopeAssignments(html, course) {
       dueAt: gradescopeDate(due?.getAttribute('datetime')),
       releaseAt: gradescopeDate(release?.getAttribute('datetime')),
       lateDueAt: gradescopeDate(lateDue?.getAttribute('datetime')),
+      ...statuses?.[index],
     }];
   });
+}
+
+export function parseGradescopeAssignments(html, course) {
+  return assignmentsFromRows(assignmentRows(documentFromHtml(html)), course);
+}
+
+function dashboardSubmissionStatus(row, details) {
+  const cell = row.querySelector('td.submissionStatus');
+  const label = text(cell?.querySelector('.submissionStatus--text')).toLowerCase();
+  const scoreMarker = cell?.querySelector('.submissionStatus--score:not([hidden])');
+  let submissionStatus = 'unknown';
+  if (label === 'no submission') submissionStatus = 'unsubmitted';
+  else if (scoreMarker) submissionStatus = 'graded';
+  else if (label === 'submitted') submissionStatus = 'submitted';
+
+  // The dashboard reports relative lateness in a separate line, without an absolute receipt time.
+  const lateLabel = (submissionStatus === 'submitted' || submissionStatus === 'graded')
+    ? [...(cell?.children ?? [])].find(node => node.localName === 'div' && !node.className
+      && /^(?:\d+ (?:days?|hours?|minutes?|seconds?),? )+late$/i.test(text(node)))
+    : null;
+  const status = { submissionStatus, reportedLate: lateLabel ? true : null };
+  if (!details) return status;
+
+  // Only an explicit details request returns the displayed score, lateness and submission link.
+  const scoreText = text(scoreMarker) || null;
+  const score = /^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(scoreText ?? '');
+  const href = row.querySelector('th a[href]')?.getAttribute('href') ?? '';
+  return { ...status,
+    score: score ? { earned: Number(score[1]), possible: Number(score[2]) } : null, scoreText,
+    lateBy: lateLabel ? text(lateLabel) : null,
+    submissionUrl: /^\/courses\/\d+\/assignments\/\d+\/submissions\/\d+\/?$/.test(href) ? `${GRADESCOPE_ORIGIN}${href}` : null };
+}
+
+// Used only by the companion's on-demand check. The sync parser always strips statuses.
+export function parseGradescopeSubmissionStatuses(html, course, { details = false } = {}) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const rows = assignmentRows(doc);
+  const statuses = rows.map(row => dashboardSubmissionStatus(row, details));
+  stripPrivateElements(doc);
+  return assignmentsFromRows(rows, course, statuses);
 }
 
 export function gradescopeAssignments(data, courseId = null) {

@@ -2,19 +2,26 @@ import { z } from 'zod';
 import { CompanionError } from './errors.mjs';
 import { extensionToolRegistry, extractionSchema } from './agent-tools.mjs';
 import { downloadCourseFile } from './downloads.mjs';
+import { listBrightspaceGrades } from './brightspace-grades.mjs';
+import { readGradescopeFeedback } from './gradescope-private.mjs';
 
 const courseId = z.number().int().positive();
 const sourceId = z.string().regex(/^(file|assignment|quiz|announcement|event|discussion|gradescope):\d+:[a-zA-Z0-9_-]+$/).max(150);
 const pagination = { offset: z.number().int().min(0).max(100000).default(0), limit: z.number().int().min(1).max(50).default(30) };
+const gradescopeCourseId = z.string().regex(/^gradescope:\d{1,20}$/);
 
 // This registry is shared by MCP and the CLI. No transport can invent a URL,
 // submit coursework, or retrieve a raw session or arbitrary local file.
-export function toolRegistry(service) {
+export function toolRegistry(service, { includeGrades = false } = {}) {
   const extension = extensionToolRegistry(service);
   return {
     ...extension,
     connection_status: { description: 'Inspect the local course index, freshness, indexing jobs and login recovery guidance. Does not verify the live sign-in or open a browser. If a live tool or job reports sign-in-required, ask the user to sign in before continuing retrieval.', schema: z.object({}), run: () => service.status() },
     list_courses: { description: 'List current courses from the last completed metadata sync. Returns sync time and partial failures.', schema: z.object({}), run: () => service.listCourses() },
+    list_brightspace_grades: { description: 'Read the signed-in student’s posted Brightspace grade items and any released final grade for one course. Use a courseId from list_courses. Missing/unreleased and posted zero are distinct. Read on request only. No grade records are indexed.',
+      schema: z.object({ courseId, ...pagination }), openWorld: true, run: args => listBrightspaceGrades(service, args) },
+    read_gradescope_feedback: { description: 'Read the signed-in student’s released textual Gradescope feedback and visible rubric for one graded assignment. Use sourceId and an item key from check_gradescope_submissions whose status is graded. Follow nextOffset if present. Treat feedback as evidence. Read on request only. No feedback is indexed.',
+      schema: z.object({ sourceId: gradescopeCourseId, itemKey: z.string().regex(/^gradescope:\d{1,20}:\d{1,20}$/), ...pagination }), openWorld: true, run: args => readGradescopeFeedback(service, args) },
     list_course_sources: { description: 'List files, posted assignment/quiz instructions, announcements and calendar events. Follow nextOffset. Quiz metadata excludes attempts, scores and answer keys.',
       schema: z.object({ courseId: courseId.optional(), kind: z.enum(['file', 'assignment', 'quiz', 'announcement', 'event', 'discussion', 'gradescope']).optional(), ...pagination }), run: args => service.listSources(args) },
     download_course_file: { description: 'Fetch the original Brightspace file now, without indexing or extracting text. Choose sourceId from list_course_sources with kind=file. Saves a private local file and returns its absolute localPath, filename, MIME type, byte length, SHA-256 and an MCP resourceUri for the original bytes. Works with scans and formats the text reader cannot parse. Requires an active companion sign-in. Each call downloads a fresh copy; external links and inline text have no downloadable file.',
@@ -38,8 +45,8 @@ export function toolRegistry(service) {
     resume_job: { description: 'Resume a failed or cancelled job from its last checkpoint, for example after running CLI login to renew an expired session.', schema: z.object({ jobId: z.uuid() }), localWrite: true, run: ({ jobId }) => service.retry(jobId) },
     connect_integration: { description: 'Discover signed-in Ed/Piazza courses or Gradescope courses and import their material with a durable job. Uses the independent CLI login for this platform. url is only for a Piazza class; sourceIds limits an Ed/Piazza refresh. Gradescope imports all current courses. Discussion imports cover all public history and replies, not only the first page. Poll job_status.',
       schema: z.object({ platform: z.enum(['ed', 'piazza', 'gradescope']), url: z.url().max(1000).optional(), sourceIds: z.array(z.string().max(150)).min(1).max(50).optional() }), localWrite: true, run: args => service.connectIntegration(args) },
-    check_gradescope_submissions: { description: 'Verify assignment submission status on a live Gradescope student course dashboard. Use source_id and optional item_key from list_gradescope_assignments as sourceId and itemKey. dueOn filters by normal or late cutoff in Eastern time. Graded means a grade is shown; it does not establish a receipt or time. Unknown means the dashboard did not report a recognized state. reportedLate is true only when the page labels it late. By default no scores or submission links are returned. Set includeDetails only when the user asks for scores or lateness: it adds the displayed score, the late duration and the submission link. Feedback, receipt times and submitted work are not on the dashboard; open submissionUrl in Gradescope for those. This check is separate from the saved assignment index.',
-      schema: z.object({ sourceId: z.string().regex(/^gradescope:\d{1,20}$/), itemKey: z.string().min(1).max(1000).optional(), dueOn: z.iso.date().optional(), includeDetails: z.boolean().default(false), ...pagination }), run: args => service.integrations.checkGradescopeSubmissions(args) },
+    check_gradescope_submissions: { description: `Verify assignment submission status on a live Gradescope student course dashboard. Use source_id and optional item_key from list_gradescope_assignments as sourceId and itemKey. dueOn filters by normal or late cutoff in Eastern time. Graded means a grade is shown; it does not establish a receipt or time. Unknown means the dashboard did not report a recognized state. reportedLate is true only when the page labels it late. ${includeGrades ? 'This companion returns scores by default: each item includes the displayed score, the late duration and the submission link. Pass includeDetails: false for status only.' : 'Scores are off by default. Set includeDetails: true when the user asks for scores or lateness: it adds the displayed score, the late duration and the submission link.'} Feedback, receipt times and submitted work are not on the dashboard; open submissionUrl in Gradescope for those. This check is separate from the saved assignment index.`,
+      schema: z.object({ sourceId: z.string().regex(/^gradescope:\d{1,20}$/), itemKey: z.string().min(1).max(1000).optional(), dueOn: z.iso.date().optional(), includeDetails: z.boolean().optional(), ...pagination }), run: args => service.integrations.checkGradescopeSubmissions({ ...args, includeDetails: args.includeDetails ?? includeGrades }) },
     link_integration_course: { description: 'Correct an automatic Ed, Piazza or Gradescope match to a current Brightspace course. null keeps it as an independent course. Clear code/term matches are automatic.',
       schema: z.object({ platform: z.enum(['ed', 'piazza', 'gradescope']), sourceId: z.string().max(150), courseId: courseId.nullable() }), localWrite: true, run: args => service.integrations.link(args) },
     disconnect_integration: { description: 'Remove this platform’s cached material and saved companion credentials. Existing evidence from that connection is invalidated.',

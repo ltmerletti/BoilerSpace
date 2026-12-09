@@ -19,7 +19,12 @@ export function providerRequest(site, value, options = {}) {
   const method = options.method ?? 'GET';
   let allowed = false;
   if (site === 'ed' && url.origin === SITES.ed.origin) allowed = method === 'GET' && (/^\/api\/(?:user|courses\/\d+\/threads|threads\/\d+)$/.test(url.pathname)) || method === 'POST' && url.pathname === '/api/renew_token' && !options.body;
-  if (site === 'gradescope' && url.origin === SITES.gradescope.origin) allowed = method === 'GET' && /^\/(?:account|courses\/\d+)\/?$/.test(url.pathname);
+  if (site === 'gradescope' && url.origin === SITES.gradescope.origin) {
+    allowed = method === 'GET' && /^\/(?:account|courses\/\d+)\/?$/.test(url.pathname);
+    if (method === 'GET' && !options.body && !url.search && url.pathname === options.gradescopeFeedbackPath) {
+      allowed ||= /^\/courses\/\d+\/assignments\/\d+\/submissions\/\d+$/.test(url.pathname);
+    }
+  }
   if (site === 'piazza' && url.origin === SITES.piazza.origin) {
     allowed = method === 'GET' && /^\/(?:class(?:\/[a-z0-9]+)?\/?)?$/i.test(url.pathname);
     if (method === 'POST' && url.pathname === '/logic/api') {
@@ -97,7 +102,8 @@ export class ProviderSession extends BrightspaceSession {
     await this.load();
     const generation = this.generation;
     const headers = { ...options.headers, ...(this.site === 'ed' ? { 'x-token': this.token } : { Cookie: await this.jar.getCookieString(url.href) }) };
-    const response = await this.fetchImpl(url.href, { ...options, headers, redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : []), ...(options.signal ? [options.signal] : [])]) });
+    const { gradescopeFeedbackPath: _gradescopeFeedbackPath, ...requestOptions } = options;
+    const response = await this.fetchImpl(url.href, { ...requestOptions, headers, redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : []), ...(options.signal ? [options.signal] : [])]) });
     const retainCookies = async () => {
       await this.load();
       if (generation !== this.generation) throw new CompanionError('sign-in-changed', 'The site connection changed during the request.');

@@ -145,14 +145,14 @@ export class BrightspaceSession {
     return { connected: false, cachedMaterialKept: true };
   }
 
-  async client(signal = null) {
+  async client(signal = null, { gradeCourseId } = {}) {
     await this.load();
     const generation = this.generation;
     let requests = 0;
     const client = createClient({ origin: ORIGIN, xsrfToken: this.xsrf, fetchImpl: async (value, options = {}) => {
       await this.load();
       if (this.generation !== generation) throw new CompanionError('sign-in-changed', 'The saved sign-in changed. Resume this job to use the new connection.');
-      const url = allowedPath(value);
+      const url = allowedPath(value, { gradeCourseId });
       if (++requests > 1000) throw new CompanionError('request-budget', 'This operation exceeded its 1,000-request budget.');
       const method = options.method ?? 'GET';
       if (method !== 'GET' && !(method === 'POST' && url.pathname === '/d2l/lp/auth/oauth2/token')) throw new CompanionError('blocked-request', 'The companion does not submit coursework or change Brightspace data.');

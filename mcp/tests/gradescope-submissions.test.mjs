@@ -27,7 +27,7 @@ const dashboard = `<table id="assignments-student-table"><tbody>
       <td class="submissionStatus"><div class="submissionStatus--text">Submitted elsewhere (unverified)</div></td><td></td></tr>
 </tbody></table>`;
 
-async function fixture() {
+async function fixture(options) {
   const database = new CourseDatabase(':memory:');
   const requests = [];
   let response = () => new Response(dashboard);
@@ -42,7 +42,7 @@ async function fixture() {
     status: 'done', lastSyncedAt: '2026-11-01T15:00:00Z',
     courses: [{ ...course, assignments: parseGradescopeAssignments(dashboard, course) }],
   } });
-  const tools = toolRegistry(service);
+  const tools = toolRegistry(service, options);
   return {
     service, database, requests,
     check: args => callTool(tools, 'check_gradescope_submissions', args),
@@ -103,6 +103,26 @@ test('scores, lateness and submission links are returned only when details are r
     assert.doesNotMatch(JSON.stringify([saved, f.database.sources()]), /93\.75|987654321/);
     assert.equal(writes(), before, 'detailed checks are not saved either');
   } finally { await f.close(); }
+});
+
+test('the include-grades setting returns details by default, and a call can still opt out', async () => {
+  const f = await fixture({ includeGrades: true });
+  try {
+    const detailed = await f.check({ sourceId: course.id });
+    assert.equal(detailed.detailsIncluded, true);
+    assert.deepEqual(detailed.items.find(item => item.key === 'gradescope:41:7').score, { earned: 93.75, possible: 100 });
+    const plain = await f.check({ sourceId: course.id, includeDetails: false });
+    assert.equal(plain.detailsIncluded, false);
+    assert.ok(plain.items.every(item => !Object.hasOwn(item, 'score')));
+  } finally { await f.close(); }
+});
+
+test('the include-grades default reads the flag or environment', async () => {
+  const { includeGradesByDefault } = await import('../lib/config.mjs');
+  assert.equal(includeGradesByDefault(false, undefined), false);
+  assert.equal(includeGradesByDefault(false, '0'), false);
+  assert.equal(includeGradesByDefault(true, undefined), true);
+  for (const value of ['1', 'true', 'YES', 'on']) assert.equal(includeGradesByDefault(false, value), true, value);
 });
 
 test('a live Gradescope check narrows by item key or an Eastern normal or late deadline before paginating', async () => {

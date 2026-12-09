@@ -64,6 +64,16 @@ Client configuration formats differ. The important settings are the command, arg
 
 Each client must run on a machine that can access the repository and the saved companion data. This command does not expose your local index to a remote web client.
 
+### Grades and feedback
+
+Grade and feedback tools are live, read-only reads that run only when an agent calls them. Routine sync and search never include grades. Responses go to your MCP client for that call. [Privacy](../PRIVACY.md#standalone-companion)
+
+- `list_brightspace_grades` uses a `courseId` from `list_courses`. It reports posted grades and any final grade explicitly released by the API or shown in the student gradebook.
+- `check_gradescope_submissions` with `includeDetails: true` returns posted Gradescope scores.
+
+To return Gradescope scores on every submission check without asking each time, add `--include-grades` after `serve` in your MCP client configuration, or set `BOILERSPACE_INCLUDE_GRADES=1`. The CLI accepts the flag with `tools` and `call`. An agent can still pass `includeDetails: false` for a status-only check.
+- `read_gradescope_feedback` uses a course `sourceId` and the `key` of a graded item from `check_gradescope_submissions` as `itemKey`. It reads released question scores, visible rubric items, text annotations, and completed staff regrade responses when available. Open Gradescope to view scanned pages, drawings, and other visual markup.
+
 ## Use it
 
 Ask your agent something that requires reading the material:
@@ -131,7 +141,7 @@ PDFs retain page locations. Modern Word and PowerPoint files, RTF, HTML, plain t
 
 Ed and Piazza use the extension's full-history reader and normalizers. Imports retain public post text, available replies, instructor/student roles, endorsements, timestamps and original thread links. They checkpoint their cursor and version map, detect repeated pages, keep earlier posts after a failed request, and remove withdrawn posts after a completed sweep. An import can take several minutes, especially on Piazza. Inspect its job and `history_complete` before treating search as comprehensive. Attachments and discussion images stay on the original sites, as in the extension.
 
-Gradescope uses the same parser as the extension. It imports current-term course links, assignment names and published release, normal due and late due dates. It removes score and submission-status elements before extracting those fields. It does not open submissions or grading feedback, read scores, or infer missing dates.
+The Gradescope background import uses the extension parser. It stores current-term course links, assignment names and published release, normal due and late due dates after stripping score and submission-status elements. Private grade and feedback reads are explicit requests through the optional companion tools.
 
 `read_quiz` uses the extension's completion gate. It can read released question text from a finished attempt or a closed quiz. Only question text and displayed choices are returned; scores, selected student answers, correctness flags and answer keys are excluded. An open quiz without a finished attempt remains hidden.
 
@@ -160,7 +170,7 @@ Refreshes are explicit. Cached material does not update just because an agent se
 
 `list_upcoming` reports the Brightspace, Gradescope, Ed and Piazza sync coverage alongside upcoming items. Check announcements and staff discussion posts for changes and announcements that do not appear in the agenda. Use `list_gradescope_assignments` for a full check of published late cutoffs and unlinked courses.
 
-For a due-work check, refresh Brightspace and Gradescope first. Take a `source_id` from `list_gradescope_assignments` and pass it as `sourceId` to `check_gradescope_submissions`. Pass `dueOn` as a date in Eastern time to match either the normal deadline or late cutoff, or pass an assignment's `item_key` as `itemKey` to check one row. The result includes the live check time and source links. The dashboard can show `submitted`, `unsubmitted`, or a posted grade (`graded`). An unrecognized indicator is `unknown`. A late flag reports what the dashboard displays. Scores are left out unless you set `includeDetails: true`, which adds the displayed score (`score` and `scoreText`), the late duration (`lateBy`) and a `submissionUrl`. Open the submission in Gradescope for feedback or an exact receipt time.
+For a due-work check, refresh Brightspace and Gradescope first. Take a `source_id` from `list_gradescope_assignments` and pass it as `sourceId` to `check_gradescope_submissions`. Pass `dueOn` as a date in Eastern time to match either the normal deadline or late cutoff, or pass an assignment's `item_key` as `itemKey` to check one row. The result includes the live check time and source links. The dashboard can show `submitted`, `unsubmitted`, or a posted grade (`graded`). An unrecognized indicator is `unknown`. A late flag reports what the dashboard displays. Scores are left out unless you set `includeDetails: true` or run the companion with `--include-grades`. Details add the displayed score (`score` and `scoreText`), the late duration (`lateBy`) and a `submissionUrl`. Open the submission in Gradescope for feedback or an exact receipt time.
 
 A quick cached lookup is fine when it directly answers the question and the agent reports its freshness. If the answer is missing, uncertain or needs current verification, the agent should use a live read or refresh. When a tool or job reports `sign-in-required`, the agent should stop and ask you to sign in, rather than keep searching old caches, local database files or unrelated public pages. From `mcp/`, run `node cli.mjs login`, or add `--site ed`, `piazza` or `gradescope` for that provider. Use the same `--data-dir` as your MCP connection. Complete sign-in in the dedicated browser, then have the agent retry the read or resume the failed job. Further cache searches after a login failure should be your explicit choice to work offline.
 

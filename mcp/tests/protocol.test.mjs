@@ -31,7 +31,7 @@ test('a real MCP client uses the CLI subprocess, strict schemas, evidence, resou
     await client.connect(transport);
     assert.match(client.getInstructions(), /ask the user to sign in instead of digging through other caches/i);
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 30);
+    assert.equal(tools.tools.length, 32);
     const submissionCheck = tools.tools.find(tool => tool.name === 'check_gradescope_submissions');
     assert.equal(submissionCheck.annotations.readOnlyHint, true);
     assert.equal(submissionCheck.annotations.openWorldHint, true);
@@ -68,4 +68,23 @@ test('a real MCP client uses the CLI subprocess, strict schemas, evidence, resou
     assert.ok(!JSON.stringify([courses, page, resource]).includes('session.json'));
   } finally { await client.close(); await rm(directory, { recursive: true, force: true }); }
   assert.ok(!/Unhandled|Error:/.test(stderr), stderr);
+});
+
+test('grade and feedback tools are separate explicit reads', { timeout: 15000 }, async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'boilerspace-grade-protocol-'));
+  const client = new Client({ name: 'private-grade-fixture', version: '1.0' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../cli.mjs', import.meta.url)), 'serve', '--data-dir', directory], stderr: 'pipe' });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    for (const name of ['list_brightspace_grades', 'read_gradescope_feedback']) {
+      const tool = tools.find(tool => tool.name === name);
+      assert.equal(tool?.annotations.readOnlyHint, true, name);
+      assert.equal(tool.annotations.openWorldHint, true, name);
+    }
+    assert.match(client.getInstructions(), /Read grades or feedback only when the user asks/);
+    const injection = await client.callTool({ name: 'read_gradescope_feedback', arguments: { sourceId: 'gradescope:123', itemKey: 'gradescope:123:7', url: 'https://example.invalid/private' } });
+    assert.equal(injection.isError, true);
+    assert.match(injection.content[0].text, /Unrecognized key: "url"/);
+  } finally { await client.close(); await rm(directory, { recursive: true, force: true }); }
 });

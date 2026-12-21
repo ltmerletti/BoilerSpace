@@ -341,7 +341,7 @@ export function createTools({ snapshot, syllabi = {}, reviews = {}, discussions 
       return {
         note: 'The title list below is a preview; search_course_material searches all saved threads. Check history_complete and import_in_progress before assessing coverage. Student replies are not instructor policy. Open the original post for attachments and later updates.',
         courses: connected.map((s) => ({ source_id: s.id, platform: discussionName(s.platform), name: s.name, brightspace_course_id: s.courseId, saved_post_count: s.threads?.length ?? 0, history_complete: s.historyComplete === true, import_in_progress: !!s.sync, synced_at: s.lastSyncedAt, status: s.status, error: s.error, warning: s.warning })),
-        threads: connected.flatMap((s) => (s.threads ?? []).slice(0, 15).map((t) => ({ discussion_key: t.key, platform: discussionName(s.platform), course: s.name, title: t.title, author_role: t.role, posted_at: t.createdAt, replies: t.replies?.length ?? 0 }))),
+        threads: connected.flatMap((s) => (s.threads ?? []).slice(0, 15).map((t) => ({ discussion_key: t.key, platform: discussionName(s.platform), course: s.name, title: t.title, author_role: t.role, posted_at: t.createdAt, replies: t.replies?.length ?? 0, ...(t.removed ? { removed: true } : {}) }))),
       };
     },
     read_discussion(args) {
@@ -352,6 +352,7 @@ export function createTools({ snapshot, syllabi = {}, reviews = {}, discussions 
       const citation = (key, suffix = '') => sources.add({ key: `discussion:${thread.key}${key}`, label: `${discussionName(source.platform)} · ${source.name} · #${thread.number}: ${thread.title}${suffix}`, url: thread.url });
       return {
         course: source.name, platform: discussionName(source.platform), title: thread.title, posted_at: thread.createdAt, synced_at: source.lastSyncedAt,
+        ...(thread.removed ? { removed: true, removed_at: thread.removedAt } : {}),
         ...readDiscussionPage(thread, args, citation),
         note: 'Saved public text only. Reply previews may be shortened: use reply_id and next_offset to finish reading relevant replies; use next_reply_offset for more replies. Posts may have changed since sync; attachments and images are not read. Student suggestions are not confirmed instructor rules.',
       };

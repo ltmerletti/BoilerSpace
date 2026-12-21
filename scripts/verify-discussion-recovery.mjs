@@ -133,8 +133,9 @@ try {
   revised = true; removed = true;
   await panel.getByRole('button', { name: 'Settings', exact: true }).click();
   await panel.getByRole('button', { name: 'Sync discussions now', exact: true }).click();
-  await until(async () => (await read()).sources[0].threads.length === count.ed - 2, 'edited and removed posts');
-  check('a later sweep updates old text and removes deleted or newly private posts', (await read()).sources[0].threads.find(thread => thread.id === '2000').text.includes('Friday') && !(await read()).sources[0].threads.some(thread => ['2001', '2002'].includes(thread.id)) && detailReads() === before + 1);
+  await until(async () => (await read()).sources[0].threads.filter(thread => thread.removed).length === 2, 'edited and removed posts');
+  const afterSweep = (await read()).sources[0].threads;
+  check('a later sweep updates old text and keeps deleted or newly private posts flagged removed', afterSweep.length === count.ed && afterSweep.find(thread => thread.id === '2000').text.includes('Friday') && ['2001', '2002'].every(id => afterSweep.find(thread => thread.id === id)?.removed === true) && detailReads() === before + 1);
   await until(() => panel.getByRole('button', { name: 'Sync discussions now', exact: true }).isEnabled(), 'completed sweep');
   const beforeExpired = readerTabs.length;
   expired = true;

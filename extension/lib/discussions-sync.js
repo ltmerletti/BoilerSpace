@@ -2,7 +2,7 @@ import { DISCUSSION_CAPTURE_VERSION, reconcileDiscussionCourse, normalizeEdThrea
 import { readDiscussionSite } from './discussions-api.js';
 import { clearDiscussionAuth } from './discussion-auth.js';
 
-const eligible = source => source.status === 'syncing' || !source.lastAttemptAt || Date.now() - Date.parse(source.lastAttemptAt) >= 20 * 60_000;
+const eligible = source => source.status === 'syncing' || (!source.unavailable && (!source.lastAttemptAt || Date.now() - Date.parse(source.lastAttemptAt) >= 20 * 60_000));
 const selected = (source, sourceId) => !sourceId || (Array.isArray(sourceId) ? sourceId.includes(source.id) : source.id === sourceId);
 
 export function createDiscussionSync(readSite = readDiscussionSite, { storage, clearAuth = clearDiscussionAuth } = {}) {
@@ -58,7 +58,7 @@ async function perform({ action, platform, url, sourceId, courseId, force = fals
       const result = await readSite({ platform: 'ed', discover: true });
       if (result.error) throw new Error(result.error);
       discovered = result.courses.map((c) => ({ ...parseDiscussionUrl(`https://edstem.org/us/courses/${c.remoteId}/discussion`), name: c.name, code: c.code }));
-      if (!discovered.length) throw new Error('No active Ed courses were found in your account.');
+      if (!discovered.length && !data.sources.some((s) => s.platform === 'ed')) throw new Error('No active Ed courses were found in your account.');
     } else {
       if (url) {
         const source = parseDiscussionUrl(url);
@@ -110,6 +110,19 @@ async function perform({ action, platform, url, sourceId, courseId, force = fals
       // Reread older captures once, even if the site's version has not changed.
       knownVersions: Object.fromEntries((source.threads ?? []).filter((t) => t.captureVersion === DISCUSSION_CAPTURE_VERSION).map((t) => [t.id, t.remoteVersion])) });
     if (read.error) throw Object.assign(new Error(read.error), { needsReconnect: read.needsReconnect });
+    if (read.unavailable) {
+      source.name = read.name || source.name;
+      source.status = 'done';
+      source.error = null;
+      source.unavailable = true;
+      if (read.archived) source.archived = true;
+      else delete source.archived;
+      source.warning = read.warning || 'This discussion course is unavailable. Your saved posts are kept.';
+      delete source.needsReconnect;
+      if (!source.sync?.offset && !source.sync?.pageIds?.length) source.sync = null;
+      await save();
+      return { ...data, pending: sources.some(eligible) };
+    }
     if (!Array.isArray(read.pageIds) || !Array.isArray(read.seenIds) || !Number.isInteger(read.nextOffset) || read.nextOffset < source.sync.offset) throw new Error('The discussion reader returned an invalid page.');
     const signature = JSON.stringify(read.pageIds);
     const pageSignatures = new Set(source.sync.pageSignatures ?? []);
@@ -131,7 +144,10 @@ async function perform({ action, platform, url, sourceId, courseId, force = fals
     source.threads = [...threads.values()].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
     source.sync = { offset: read.nextOffset, seenIds: [...seen], pageIds: [...new Set([...source.sync.pageIds, ...read.pageIds])], pageSignatures: [...pageSignatures] };
     source.checkedCount = source.sync.pageIds.length;
-    source.warning = null;
+    source.warning = read.warning || null;
+    if (read.archived) source.archived = true;
+    else delete source.archived;
+    delete source.unavailable;
     if (!read.needsReconnect) delete source.needsReconnect;
     if (read.errors?.length) throw Object.assign(new Error(read.errors[0]), { needsReconnect: read.needsReconnect });
     if (!read.hasMore) {

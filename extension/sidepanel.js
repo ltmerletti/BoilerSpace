@@ -1215,7 +1215,7 @@ function courseDetail(course) {
         link(source.url, `Open ${discussionName(source.platform)}`, { class: 'small discussion-open' }),
         disclosure(`recent-posts-${source.id}`, 'Recent posts',
           recentDiscussionThreads(source).length
-            ? h('ul', { class: 'list' }, recentDiscussionThreads(source).map((thread) => h('li', null, link(thread.url, thread.title), h('div', { class: 'meta' }, `${formatDateTime(thread.createdAt)}${thread.role === 'instructor' ? ' · Instructor post' : ''}`))))
+            ? h('ul', { class: 'list' }, recentDiscussionThreads(source).map((thread) => h('li', null, link(thread.url, thread.title), h('div', { class: 'meta' }, `${formatDateTime(thread.createdAt)}${thread.role === 'instructor' ? ' · Instructor post' : ''}${thread.removed ? ' · Removed/hidden' : ''}`))))
             : h('p', { class: 'meta' }, 'No posts in the last 7 days.'),
         ),
       )),

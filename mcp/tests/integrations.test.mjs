@@ -68,7 +68,7 @@ test('the standalone imports every public Ed page, retains reply roles, and expo
   } finally { await f.close(); }
 });
 
-test('authentication failure keeps posts, then a resumed import updates and removes withdrawn evidence', async () => {
+test('authentication failure keeps posts, then a resumed import updates and flags withdrawn evidence', async () => {
   const f = fixture();
   try {
     await waitJob(f.database, f.service.connectIntegration({ platform: 'ed' }).id);
@@ -80,9 +80,21 @@ test('authentication failure keeps posts, then a resumed import updates and remo
     assert.equal(f.database.get('discussions').sources[0].threads.length, 74);
     f.expire(false); f.change();
     assert.equal((await waitJob(f.database, f.service.retry(failed.id).id)).state, 'completed');
-    assert.equal(f.database.get('discussions').sources[0].threads.length, 73);
-    assert.equal(f.database.source(before.source.sourceId), null);
-    assert.equal(f.database.search('END_OF_POST').length, 0);
+    const threads = f.database.get('discussions').sources[0].threads;
+    assert.equal(threads.length, 74);
+    const withdrawn = threads.find(thread => thread.id === '1');
+    assert.equal(withdrawn.removed, true);
+    assert.ok(withdrawn.removedAt);
+    const stillThere = f.database.search('END_OF_POST')[0];
+    assert.ok(stillThere);
+    assert.match(stillThere.source.location, /removed\/hidden/);
+    const replyHit = f.database.search('calibrationmarker').find(hit => hit.source.sourceId.endsWith('_1'));
+    assert.ok(replyHit);
+    assert.match(replyHit.source.location, /removed\/hidden/);
+    const { callTool, toolRegistry } = await import('../lib/tools.mjs');
+    const read = await callTool(toolRegistry(f.service), 'read_discussion', { discussion_key: 'ed:9:1' });
+    assert.equal(read.removed, true);
+    assert.ok(read.removed_at);
     await f.integrations.disconnect('ed');
     assert.equal(f.database.sources(null, 'discussion').length, 0);
   } finally { await f.close(); }

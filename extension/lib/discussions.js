@@ -134,7 +134,7 @@ export function discussionDocuments(discussions = { sources: [] }) {
   return (discussions.sources ?? []).flatMap((source) => (source.threads ?? []).map((thread) => ({
     id: `discussion:${thread.key}`, discussion_key: thread.key, courseId: source.courseId ?? null,
     kind: 'discussion', title: thread.title,
-    label: `${discussionName(source.platform)} · ${source.name} · #${thread.number}: ${thread.title}`,
+    label: `${discussionName(source.platform)} · ${source.name} · #${thread.number}: ${thread.title}${thread.removed ? ' · removed/hidden' : ''}`,
     url: thread.url,
     text: [`Posted: ${thread.createdAt ?? 'unknown'}. Author role: ${thread.role}.`, thread.text, ...(thread.replies ?? []).map((r) => `${r.role} reply${r.endorsed ? ' (endorsed)' : ''}: ${r.text}`)].join('\n\n'),
   })));

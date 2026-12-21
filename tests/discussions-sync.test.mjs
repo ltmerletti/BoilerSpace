@@ -123,14 +123,43 @@ test('a partial batch preserves successful posts before its failed post is retri
   assert.equal(data.discussions.sources[0].sync.offset, 1);
 });
 
-test('a fresh sweep supplies saved versions and removes posts no longer public', async () => {
+test('a fresh sweep supplies saved versions and flags posts no longer public without deleting them', async () => {
   let empty = false;
   const { data, calls } = setup(async ({ discover, remoteId, offset }) => discover ? { courses: [{ remoteId: '1' }] } : feed(remoteId, empty ? 1 : offset));
   await connect();
   empty = true;
   await sync(true);
   assert.equal(calls.at(-1).knownVersions['101'], 'v1');
-  assert.equal(data.discussions.sources[0].threads.length, 0);
+  assert.equal(data.discussions.sources[0].threads.length, 1);
+  assert.equal(data.discussions.sources[0].threads[0].text, 'Friday');
+  assert.equal(data.discussions.sources[0].threads[0].removed, true);
+  assert.ok(data.discussions.sources[0].threads[0].removedAt);
+
+  // If the post reappears in a later sweep, clear the removed flag.
+  empty = false;
+  await sync(true);
+  assert.equal(data.discussions.sources[0].threads[0].removed, undefined);
+  assert.equal(data.discussions.sources[0].threads[0].removedAt, undefined);
+});
+
+test('a thread that turns private or deleted during a detail read stays cached and flagged removed', async () => {
+  let privatized = false;
+  const { data } = setup(async ({ discover, remoteId, offset }) => {
+    if (discover) return { courses: [{ remoteId: '1' }] };
+    const page = feed(remoteId, offset);
+    if (privatized && offset === 0) {
+      page.threads = [{ users: [], thread: { id: 101, course_id: 1, number: 1, is_private: true, updated_at: 'v2' } }];
+      page.versions = { 101: 'v2' };
+    }
+    return page;
+  });
+  await connect();
+  privatized = true;
+  await sync(true);
+  assert.equal(data.discussions.sources[0].threads.length, 1);
+  assert.equal(data.discussions.sources[0].threads[0].text, 'Friday');
+  assert.equal(data.discussions.sources[0].threads[0].removed, true);
+  assert.ok(data.discussions.sources[0].threads[0].removedAt);
 });
 
 test('older truncated captures are reread once even when the remote post version is unchanged', async () => {

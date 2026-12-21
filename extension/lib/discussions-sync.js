@@ -133,11 +133,16 @@ async function perform({ action, platform, url, sourceId, courseId, force = fals
     const normalize = source.platform === 'ed' ? normalizeEdThread : normalizePiazzaThread;
     const threads = new Map((source.threads ?? []).map((t) => [t.id, t]));
     const seen = new Set([...source.sync.seenIds, ...read.seenIds]);
+    const now = new Date().toISOString();
     for (const payload of read.threads) {
       const id = String(source.platform === 'ed' ? payload.thread?.id : payload.nr);
       const thread = normalize(payload, source);
       if (thread) threads.set(id, { ...thread, remoteVersion: read.versions[id] });
-      else { threads.delete(id); seen.delete(id); }
+      else {
+        const existing = threads.get(id);
+        if (existing) threads.set(id, { ...existing, removed: true, removedAt: existing.removedAt ?? now });
+        seen.delete(id);
+      }
     }
     source.name = read.name || source.name;
     reconcileDiscussionCourse(source, all.snapshot?.courses ?? []);
@@ -151,8 +156,15 @@ async function perform({ action, platform, url, sourceId, courseId, force = fals
     if (!read.needsReconnect) delete source.needsReconnect;
     if (read.errors?.length) throw Object.assign(new Error(read.errors[0]), { needsReconnect: read.needsReconnect });
     if (!read.hasMore) {
-      source.threads = source.threads.filter((t) => seen.has(t.id));
-      source.lastSyncedAt = new Date().toISOString();
+      source.threads = source.threads.map((t) => {
+        if (seen.has(t.id)) {
+          if (!t.removed && !t.removedAt) return t;
+          const { removed: _removed, removedAt: _removedAt, ...rest } = t;
+          return rest;
+        }
+        return { ...t, removed: true, removedAt: t.removedAt ?? now };
+      });
+      source.lastSyncedAt = now;
       source.historyComplete = true;
       source.sync = null;
       source.status = 'done';

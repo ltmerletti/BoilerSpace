@@ -25,6 +25,7 @@ test('evidence changes, disconnects, relinking and clearing still invalidate dis
   for (const change of [
     data => { data.sources[0].threads[0].replies[0].text = 'The deadline is now Monday.'; },
     data => { data.sources[0].threads[0].replies[0].role = 'student'; },
+    data => { data.sources[0].threads[0].removed = true; },
     data => { data.sources[0].courseId = null; },
     data => { data.sources.shift(); },
     data => { data.sources[0].threads = []; },
@@ -171,4 +172,21 @@ test('Ask keeps evidence after character 700 and supports an explicit unlinked d
   assert.ok(other.results.every(r => r.discussion_key === 'piazza:old:9'));
   const again = await tools.run('search_course_material', { query: 'report ANSWER_AFTER_700 deadline', source_id: 'ed:1' });
   assert.ok(again.results, 'discussion paraphrases are not blocked by the course-file loop guard');
+});
+
+test('removed discussion posts are labeled in search results, citations and read notes', async () => {
+  const discussions = capture();
+  discussions.sources[0].threads[0].removed = true;
+  discussions.sources[0].threads[0].removedAt = '2026-10-18T12:00:00Z';
+  const tools = createTools({ snapshot: snapshotFixture(), discussions });
+  const search = await tools.run('search_course_material', { query: 'report Friday', source_id: 'ed:1' });
+  const hit = search.results.find(r => r.discussion_key === 'ed:1:10');
+  assert.ok(hit);
+  assert.equal(hit.removed, true);
+  assert.match(hit.label, /removed\/hidden/);
+  const read = await tools.run('read_discussion', { discussion_key: 'ed:1:10' });
+  assert.equal(read.removed, true);
+  assert.equal(read.removed_at, '2026-10-18T12:00:00Z');
+  assert.match(read.note, /deleted or made private/);
+  assert.match(tools.sources.get(read.source).label, /removed\/hidden/);
 });

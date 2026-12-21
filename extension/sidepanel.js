@@ -1827,8 +1827,9 @@ function gradescopeAccessView() {
 function discussionProgress(source) {
   const count = plural(source.threads?.length ?? 0, 'saved post');
   if (source.status === 'syncing') return `${count} · Checking history (${source.checkedCount ?? 0} posts checked)…`;
+  if (source.unavailable) return `${count} · Unavailable on ${discussionName(source.platform)}${source.lastSyncedAt ? ` (last synced ${formatDateTime(source.lastSyncedAt)})` : ''}`;
   if (source.sync || !source.historyComplete) return `${count} · Import incomplete; the next sync resumes where it stopped.`;
-  return `${count} · Full history checked${source.lastSyncedAt ? ` ${formatDateTime(source.lastSyncedAt)}` : ''}`;
+  return `${count} · ${source.archived ? 'Archived · ' : ''}Full history checked${source.lastSyncedAt ? ` ${formatDateTime(source.lastSyncedAt)}` : ''}`;
 }
 
 function discussionSourceCard(source) {

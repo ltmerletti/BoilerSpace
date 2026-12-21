@@ -189,3 +189,55 @@ test('an old import cannot overwrite a changed integration or restore it after d
     assert.equal(f.database.sources(null, 'discussion').length, 0);
   } finally { await f.close(); }
 });
+
+test('archived and removed Ed courses keep cached threads searchable and finish sync cleanly', async () => {
+  const database = new CourseDatabase(':memory:');
+  const snapshot = seed(database);
+  snapshot.courses[0].name = 'Fall 2026 CS 25000'; snapshot.courses[0].code = 'wl.202710.CS.25000.LE1';
+  snapshot.courses[1].name = 'Fall 2026 CS 25100'; snapshot.courses[1].code = 'wl.202710.CS.25100.LE1';
+  database.publish(snapshot, sourcesFromSnapshot(snapshot));
+  let postFinals = false;
+  const ed = { edToken: async () => 'synthetic-token', logout: async () => {}, fetch: async value => {
+    const url = new URL(value);
+    if (url.pathname === '/api/user') {
+      return Response.json({ courses: postFinals
+        ? [{ course: { id: 10, code: 'CS 251', name: 'CS 251', status: 'archived' } }]
+        : [
+          { course: { id: 9, code: 'CS 250', name: 'CS 250', status: 'active' } },
+          { course: { id: 10, code: 'CS 251', name: 'CS 251', status: 'active' } },
+        ] });
+    }
+    const courseMatch = /\/courses\/(\d+)\/threads/.exec(url.pathname);
+    if (courseMatch) {
+      const cid = Number(courseMatch[1]);
+      if (url.searchParams.get('offset') !== '0') return Response.json({ threads: [] });
+      const threads = cid === 9
+        ? [{ id: 101, number: 1, title: 'CS250 post', updated_at: 'v1' }]
+        : [{ id: 201, number: 1, title: 'CS251 post', updated_at: postFinals ? 'v2' : 'v1' }];
+      return Response.json({ threads });
+    }
+    const tid = Number(url.pathname.split('/').at(-1));
+    return Response.json({ thread: { id: tid, course_id: tid < 200 ? 9 : 10, number: 1, title: tid < 200 ? 'CS250 post' : 'CS251 post',
+      content: tid < 200 ? 'kept250marker' : (postFinals ? 'archived251updated' : 'active251initial'), updated_at: postFinals && tid === 201 ? 'v2' : 'v1', answers: [], comments: [] }, users: [] });
+  } };
+  const integrations = new Integrations(database, '/unused', { sessions: { ed }, reader: (args, dependencies) => readDiscussionSite(args, { ...dependencies, sleep: async () => {} }) });
+  const service = new CourseService(database, {}, { integrations, retrieval: noSemantics });
+  try {
+    assert.equal((await waitJob(database, service.connectIntegration({ platform: 'ed' }).id)).state, 'completed');
+    assert.equal(database.search('kept250marker').length, 1);
+    postFinals = true;
+    const job = await waitJob(database, service.connectIntegration({ platform: 'ed' }).id);
+    assert.equal(job.state, 'completed');
+    const sources = database.get('discussions').sources;
+    const cs250 = sources.find(source => source.id === 'ed:9');
+    const cs251 = sources.find(source => source.id === 'ed:10');
+    assert.equal(cs250.unavailable, true);
+    assert.equal(cs250.status, 'done');
+    assert.equal(cs250.sync, null);
+    assert.equal(cs250.threads.length, 1);
+    assert.equal(database.search('kept250marker').length, 1);
+    assert.equal(cs251.archived, true);
+    assert.equal(cs251.status, 'done');
+    assert.equal(database.search('archived251updated').length, 1);
+  } finally { await service.close(); database.close(); }
+});

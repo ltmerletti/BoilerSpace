@@ -239,3 +239,51 @@ test('disconnecting the final Ed source clears its session credential', async ()
   await handleDiscussionRequest({ action: 'remove', sourceId: 'ed:1' });
   assert.equal((await chrome.storage.local.get(['discussionAuth'])).discussionAuth, undefined);
 });
+
+test('removed and archived Ed courses preserve cached posts and do not block other courses', async () => {
+  let state = 'active';
+  const { data } = setup(async ({ discover, remoteId, offset }) => {
+    if (discover) return { courses: state === 'active' ? [{ remoteId: '1', name: 'CS 250' }, { remoteId: '2', name: 'CS 251' }] : [] };
+    if (state === 'post-finals' && remoteId === '1') {
+      return { name: 'CS 250', unavailable: true, archived: false, warning: 'This Ed course is no longer in your signed-in account. Your saved posts are kept.',
+        threads: [], errors: [], needsReconnect: false, seenIds: [], pageIds: [], versions: {}, nextOffset: offset, hasMore: false };
+    }
+    if (state === 'post-finals' && remoteId === '2') {
+      return { ...feed(remoteId, offset), archived: true, warning: 'This Ed course is archived (read-only).' };
+    }
+    return feed(remoteId, offset);
+  });
+  await connect();
+  const cs250 = data.discussions.sources.find((s) => s.id === 'ed:1');
+  const previousSync = cs250.lastSyncedAt;
+  assert.equal(cs250.threads.length, 1);
+
+  state = 'post-finals';
+  const reconnect = await handleDiscussionRequest({ action: 'connect', platform: 'ed' });
+  assert.deepEqual(reconnect.connectedIds, []);
+
+  await sync(true);
+  const after250 = data.discussions.sources.find((s) => s.id === 'ed:1');
+  const after251 = data.discussions.sources.find((s) => s.id === 'ed:2');
+  assert.equal(after250.status, 'done');
+  assert.equal(after250.unavailable, true);
+  assert.equal(after250.error, null);
+  assert.equal(after250.sync, null);
+  assert.equal(after250.lastSyncedAt, previousSync);
+  assert.equal(after250.threads.length, 1);
+  assert.equal(after250.threads[0].text, 'Friday');
+  assert.match(after250.warning, /saved posts are kept/i);
+
+  assert.equal(after251.status, 'done');
+  assert.equal(after251.archived, true);
+  assert.equal(after251.unavailable, undefined);
+  assert.match(after251.warning, /archived/i);
+  assert.equal(after251.threads.length, 1);
+
+  state = 'active';
+  await sync(true);
+  const restored250 = data.discussions.sources.find((s) => s.id === 'ed:1');
+  assert.equal(restored250.unavailable, undefined);
+  assert.equal(restored250.archived, undefined);
+  assert.equal(restored250.warning, null);
+});

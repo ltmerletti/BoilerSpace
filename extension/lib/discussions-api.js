@@ -63,10 +63,27 @@ export async function readDiscussionSite({ platform, remoteId, discover = false,
       const token = await renewEdToken(await getEdToken(discover));
       const headers = edHeaders = { 'x-token': token };
       const user = await json('https://us.edstem.org/api/user', { headers });
-      const courses = (user.courses ?? []).map((e) => e.course).filter((c) => c?.status === 'active').map((c) => ({ remoteId: String(c.id), name: c.name || c.code, code: c.code }));
+      const allCourses = (user.courses ?? []).map((e) => e.course).filter((c) => c?.id != null)
+        .map((c) => ({ remoteId: String(c.id), name: c.name || c.code, code: c.code, status: c.status }));
+      const courses = allCourses.filter((c) => c.status === 'active').map(({ status: _status, ...c }) => c);
       if (discover) return { courses };
-      if (!/^\d+$/.test(remoteId) || !courses.some((c) => c.remoteId === remoteId)) throw new Error('This Ed course is not an active course in your signed-in account.');
-      const feed = await json(`https://us.edstem.org/api/courses/${remoteId}/threads?limit=${limit}&sort=new&offset=${offset}`, { headers });
+      if (!/^\d+$/.test(remoteId)) throw new Error('Invalid Ed course ID.');
+      const course = allCourses.find((c) => c.remoteId === remoteId);
+      if (!course) {
+        return { name, unavailable: true, archived: false, warning: 'This Ed course is no longer in your signed-in account. Your saved posts are kept.',
+          threads: [], errors: [], needsReconnect: false, seenIds: [], pageIds: [], versions: {}, nextOffset: offset, hasMore: false };
+      }
+      const archived = course.status !== 'active';
+      let feed;
+      try {
+        feed = await json(`https://us.edstem.org/api/courses/${remoteId}/threads?limit=${limit}&sort=new&offset=${offset}`, { headers });
+      } catch (error) {
+        if (archived && /did not allow access|HTTP 404/i.test(error.message)) {
+          return { name: course.name, unavailable: true, archived: true, warning: 'This Ed course is archived and no longer readable. Your saved posts are kept.',
+            threads: [], errors: [], needsReconnect: false, seenIds: [], pageIds: [], versions: {}, nextOffset: offset, hasMore: false };
+        }
+        throw error;
+      }
       const items = feed.threads ?? [];
       await readBatch(items, (t) => t.id,
         (t) => JSON.stringify([t.updated_at, t.reply_count, t.answer_count, t.comment_count, t.title, t.content, t.is_endorsed, t.is_pinned]),
@@ -76,7 +93,8 @@ export async function readDiscussionSite({ platform, remoteId, discover = false,
           // Return role labels needed for citations, without account profiles or credentials.
           return { thread: data.thread, users: (data.users ?? []).map((u) => ({ id: u.id, course_role: u.course_role })) };
         });
-      return { name: courses.find((c) => c.remoteId === remoteId).name, threads, errors, needsReconnect, seenIds, pageIds, versions,
+      return { name: course.name, archived, warning: archived ? 'This Ed course is archived (read-only).' : null,
+        threads, errors, needsReconnect, seenIds, pageIds, versions,
         nextOffset: offset + pageIds.length, hasMore: items.length > 0 };
 
     }

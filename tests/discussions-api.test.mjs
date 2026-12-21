@@ -305,3 +305,46 @@ test('slow authentication does not consume the post batch checkpoint', async () 
     assert.equal(page.threads.length, 1);
   } finally { Date.now = originalNow; fixture.restore(); }
 });
+
+test('archived Ed courses stay out of discovery but remain readable during sync', async () => {
+  const archivedUser = { courses: [{ course: { id: 1, name: 'CS 25100', code: 'CS 251', status: 'archived' } }] };
+  const fixture = site('ed', url => {
+    if (url.endsWith('/user')) return archivedUser;
+    if (url.includes('/courses/1/threads')) return { threads: [{ id: 11, number: 1, updated_at: 'v1' }] };
+    return { thread: { id: 11 } };
+  });
+  try {
+    const discovered = await readDiscussionSite({ platform: 'ed', discover: true });
+    assert.deepEqual(discovered.courses, []);
+    const page = await readDiscussionSite({ platform: 'ed', remoteId: '1' });
+    assert.equal(page.error, undefined);
+    assert.equal(page.archived, true);
+    assert.equal(page.unavailable, undefined);
+    assert.match(page.warning, /archived/i);
+    assert.equal(page.threads.length, 1);
+  } finally { fixture.restore(); }
+});
+
+test('removed or unreadable archived Ed courses return unavailable without disconnecting', async () => {
+  const archivedUser = { courses: [{ course: { id: 2, name: 'CS 25100', status: 'archived' } }] };
+  const fixture = site('ed', url => {
+    if (url.endsWith('/user')) return archivedUser;
+    return { status: 403, body: {} };
+  });
+  try {
+    const removed = await readDiscussionSite({ platform: 'ed', remoteId: '99', name: 'CS 25000' });
+    assert.equal(removed.error, undefined);
+    assert.equal(removed.unavailable, true);
+    assert.equal(removed.archived, false);
+    assert.equal(removed.needsReconnect, false);
+    assert.match(removed.warning, /saved posts are kept/i);
+    assert.equal(removed.name, 'CS 25000');
+
+    const locked = await readDiscussionSite({ platform: 'ed', remoteId: '2' });
+    assert.equal(locked.error, undefined);
+    assert.equal(locked.unavailable, true);
+    assert.equal(locked.archived, true);
+    assert.equal(locked.needsReconnect, false);
+    assert.match(locked.warning, /archived.*saved posts are kept/i);
+  } finally { fixture.restore(); }
+});

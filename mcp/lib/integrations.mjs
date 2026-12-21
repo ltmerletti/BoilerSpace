@@ -117,7 +117,12 @@ export class Integrations {
         signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort(); }),
     }), { storage: this.storage, clearAuth: async () => {} });
     let ids = job.args.sourceIds;
-    if (!ids) ids = (await sync({ action: 'connect', platform: site, url: job.args.url })).connectedIds;
+    if (!ids) {
+      const connected = await sync({ action: 'connect', platform: site, url: job.args.url });
+      const existing = (connected.sources ?? []).filter(source => source.platform === site).map(source => source.id);
+      ids = [...new Set([...(connected.connectedIds ?? []), ...existing])];
+      if (!ids.length) return;
+    }
     let first = true, retries = 0;
     for (;;) {
       signal.throwIfAborted();
@@ -135,7 +140,7 @@ export class Integrations {
         throw new CompanionError(failed.needsReconnect ? 'sign-in-required' : 'integration-failed', failed.error);
       }
       retries = 0;
-      if (selected.every(source => source.historyComplete && !source.sync)) break;
+      if (selected.every(source => (source.historyComplete && !source.sync) || source.unavailable)) break;
     }
   }
   enqueue(args) {

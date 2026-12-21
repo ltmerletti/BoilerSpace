@@ -30,7 +30,8 @@ export function discussionPassages(discussions = { sources: [] }) {
       }
       if (text.trim()) entries.push({ id: `discussion:${thread.key}`, discussion_key: thread.key, sourceId: source.id,
         courseId: source.courseId ?? null, kind: 'discussion', title: thread.title,
-        label: `${source.name} #${thread.number}: ${thread.title}`, url: thread.url, text, chunkIndex: chunkIndex++,
+        label: `${source.name} #${thread.number}: ${thread.title}${thread.removed ? ' · removed/hidden' : ''}`, url: thread.url, text, chunkIndex: chunkIndex++,
+        ...(thread.removed ? { removed: true } : {}),
         read_targets: targets });
       if (end === body.length) break;
       start = Math.max(start + 1, end - 150);

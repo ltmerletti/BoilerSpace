@@ -88,6 +88,9 @@ test('authentication failure keeps posts, then a resumed import updates and flag
     const stillThere = f.database.search('END_OF_POST')[0];
     assert.ok(stillThere);
     assert.match(stillThere.source.location, /removed\/hidden/);
+    const replyHit = f.database.search('calibrationmarker').find(hit => hit.source.sourceId.endsWith('_1'));
+    assert.ok(replyHit);
+    assert.match(replyHit.source.location, /removed\/hidden/);
     const { callTool, toolRegistry } = await import('../lib/tools.mjs');
     const read = await callTool(toolRegistry(f.service), 'read_discussion', { discussion_key: 'ed:9:1' });
     assert.equal(read.removed, true);

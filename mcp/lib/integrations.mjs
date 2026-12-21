@@ -29,10 +29,11 @@ export function snapshotFromIndex(database) {
 
 function discussionRecords(data) {
   return (data?.sources ?? []).flatMap(source => (source.threads ?? []).map(thread => {
+    const removedSuffix = thread.removed ? ' · removed/hidden' : '';
     const record = { id: `discussion:${source.courseId ?? 0}:${source.platform}_${source.remoteId}_${thread.id}`, courseId: source.courseId,
       title: thread.title, url: thread.url, metadata: { discussionKey: thread.key, platform: source.platform, integrationId: source.id, replyIds: thread.replies.map(reply => reply.id), ...(thread.removed ? { removed: true, removedAt: thread.removedAt } : {}) },
-      pages: [{ label: `post · ${thread.role}${thread.endorsed ? ' · endorsed' : ''}${thread.removed ? ' · removed/hidden' : ''}`, text: thread.text },
-        ...thread.replies.map(reply => ({ label: `reply ${reply.id} · ${reply.role}${reply.endorsed ? ' · endorsed' : ''}`, text: reply.text }))] };
+      pages: [{ label: `post · ${thread.role}${thread.endorsed ? ' · endorsed' : ''}${removedSuffix}`, text: thread.text },
+        ...thread.replies.map(reply => ({ label: `reply ${reply.id} · ${reply.role}${reply.endorsed ? ' · endorsed' : ''}${removedSuffix}`, text: reply.text }))] };
     return { ...record, revision: digest(record) };
   }));
 }

@@ -349,12 +349,12 @@ export function createTools({ snapshot, syllabi = {}, reviews = {}, discussions 
       const source = (discussions.sources ?? []).find((s) => s.threads?.some((t) => t.key === discussion_key));
       const thread = source?.threads.find((t) => t.key === discussion_key);
       if (!thread) return { error: 'This thread is not in the saved discussion posts. Use list_discussions or open the discussion site.' };
-      const citation = (key, suffix = '') => sources.add({ key: `discussion:${thread.key}${key}`, label: `${discussionName(source.platform)} · ${source.name} · #${thread.number}: ${thread.title}${suffix}`, url: thread.url });
+      const citation = (key, suffix = '') => sources.add({ key: `discussion:${thread.key}${key}`, label: `${discussionName(source.platform)} · ${source.name} · #${thread.number}: ${thread.title}${suffix}${thread.removed ? ' · removed/hidden' : ''}`, url: thread.url });
       return {
         course: source.name, platform: discussionName(source.platform), title: thread.title, posted_at: thread.createdAt, synced_at: source.lastSyncedAt,
         ...(thread.removed ? { removed: true, removed_at: thread.removedAt } : {}),
         ...readDiscussionPage(thread, args, citation),
-        note: 'Saved public text only. Reply previews may be shortened: use reply_id and next_offset to finish reading relevant replies; use next_reply_offset for more replies. Posts may have changed since sync; attachments and images are not read. Student suggestions are not confirmed instructor rules.',
+        note: `${thread.removed ? 'This post was deleted or made private on the site after it was saved. ' : ''}Saved public text only. Reply previews may be shortened: use reply_id and next_offset to finish reading relevant replies; use next_reply_offset for more replies. Posts may have changed since sync; attachments and images are not read. Student suggestions are not confirmed instructor rules.`,
       };
     },
     list_courses() {
@@ -513,7 +513,7 @@ export function createTools({ snapshot, syllabi = {}, reviews = {}, discussions 
           label: r.label,
           ...(r.item_key ? { item_key: r.item_key } : {}),
           ...(r.file_key ? { file_key: r.file_key } : {}),
-          ...(r.discussion_key ? { discussion_key: r.discussion_key, kind: 'discussion', chunk_index: r.chunkIndex, read_targets: r.read_targets } : {}),
+          ...(r.discussion_key ? { discussion_key: r.discussion_key, kind: 'discussion', chunk_index: r.chunkIndex, read_targets: r.read_targets, ...(r.removed ? { removed: true } : {}) } : {}),
           ...(r.location ? { location: r.location, complete_page: false } : {}),
           snippet: r.discussion_key ? r.text : clip(r.text, SNIPPET_CHARS),
         })),

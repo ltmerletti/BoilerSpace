@@ -94,6 +94,29 @@ test('Simple Syllabus reads its document components, excluding the larger naviga
   assert.equal(snapshotSyllabus(null, doc).text, '', 'a loading wrapper never counts as a syllabus');
 });
 
+test('Simple Syllabus reads all component types inside component wrappers without duplicating content components', () => {
+  const wrapped = [
+    { innerText: 'Course Information. '.repeat(20) },
+    { innerText: 'Instructor(s) Contact Information. '.repeat(10) },
+    { innerText: 'Learning Resources, Technology & Texts. '.repeat(10) },
+    { innerText: 'Grading Scale: A+, A, A-, B+, B, B-. '.repeat(10) },
+  ];
+  const bare = [{ innerText: 'Course Information. '.repeat(20) }];
+  const doc = {
+    location: { origin: 'https://purdue.simplesyllabus.com', pathname: '/en-US/doc/example' },
+    readyState: 'complete',
+    body: { innerText: 'Subscribe to Updates Syllabus Library '.repeat(200) },
+    querySelectorAll: (selector) => selector === '.component-wrapper .component' ? wrapped : selector === '.content-component' ? bare : [],
+    querySelector: (selector) => selector.includes('main') ? { querySelector: () => null } : null,
+  };
+  const result = snapshotSyllabus(null, doc);
+  assert.equal(result.text, wrapped.map((s) => s.innerText).join(' ').replace(/\s+/g, ' ').trim());
+  assert.equal(result.contentReady, true);
+  assert.ok(result.text.includes('Instructor(s) Contact Information'));
+  assert.ok(result.text.includes('Grading Scale'));
+  assert.ok(!result.text.includes('Subscribe to Updates'));
+});
+
 test('the actual Simple Syllabus missing-section response is a completed absence', async () => {
   const doc = {
     location: { origin: 'https://purdue.simplesyllabus.com', pathname: '/en-US/sso-redirect' }, readyState: 'complete',

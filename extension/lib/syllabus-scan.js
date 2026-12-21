@@ -46,7 +46,8 @@ export function snapshotSyllabus(courseId, root) {
         const file = /^\/content\/enforced\//.test(path);
         const simple = node.location?.origin === 'https://purdue.simplesyllabus.com';
         if (simple && node.readyState === 'complete' && /we could not locate this section in Simple Higher Ed\./i.test(node.body?.innerText ?? '')) notFound = true;
-        const sections = simple ? [...node.querySelectorAll('.content-component')] : [];
+        const sections = simple ? [...node.querySelectorAll('.component-wrapper .component')] : [];
+        if (simple && !sections.length) sections.push(...node.querySelectorAll('.content-component'));
         const container = simple ? (sections.length ? node.querySelector('main.content-full-page, main') : null) : file ? node.body : /\/viewContent\/\d+\/View$/i.test(path) ? node.querySelector?.('main, [role="main"], .d2l-page-main') : null;
         text = (simple && sections.length ? sections.map((section) => section.innerText || '').join('\n\n') : container?.innerText || '').replace(/\s+/g, ' ').trim();
         if (container?.querySelector?.('[aria-busy="true"], d2l-loading-spinner') || /^(loading|please wait)[.…\s]*$/i.test(text)) text = '';

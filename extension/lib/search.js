@@ -27,7 +27,7 @@ export function tokenize(text) {
 export function chunkText(text, { size = CHUNK_CHARS, overlap = CHUNK_OVERLAP } = {}) {
   if (text.length <= size) return [text];
   const chunks = [];
-  for (let start = 0; start < text.length; start += size - overlap) {
+  for (let start = 0; start < text.length; ) {
     let end = Math.min(text.length, start + size);
     if (end < text.length) {
       const space = text.lastIndexOf(' ', end);
@@ -35,6 +35,9 @@ export function chunkText(text, { size = CHUNK_CHARS, overlap = CHUNK_OVERLAP } 
     }
     chunks.push(text.slice(start, end).trim());
     if (end >= text.length) break;
+    // Continue from where this chunk ended, keeping the overlap. Advancing by
+    // size - overlap would skip text whenever end moved back to a word boundary.
+    start = Math.max(start + 1, end - overlap);
   }
   return chunks;
 }

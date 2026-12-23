@@ -82,7 +82,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=high
+      # The extension ships no npm runtime dependencies. The dev-only Mozilla
+      # validator still pulls in vulnerable cheerio transitive packages that
+      # have no compatible patched release yet.
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
       - run: npm run lint:firefox
       - name: Install Firefox system dependencies
